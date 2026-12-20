@@ -1,286 +1,188 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>CSHess - Tactical Fog-of-War Chess</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Tunneled Wars</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div id="game-container">
+    <canvas id="gameCanvas"></canvas>
 
-  <header>
-    <div class="logo"><span>♟️</span> <span class="cs">CS</span>HESS</div>
-    <div class="hud-stats" id="hud-bar" style="display:none;">
-      <div class="stat-pill" id="hud-mode">Mode</div>
-      <div class="stat-pill" id="hud-round">Round 1 / 3</div>
-      <div class="stat-pill" id="hud-clock" style="display:none; color:var(--accent-green);">⏱️ 01:00</div>
-      <div class="score-box">
-        <span class="score-player" id="hud-p-score">YOU: 0</span>
-        <span>-</span>
-        <span class="score-bot" id="hud-b-score">BOT: 0</span>
+    <!-- Gritty Class Selection Overlay -->
+    <div id="class-select">
+      <h1>TUNNELED WARS</h1>
+      <p class="subtitle">5V5 UNDERGROUND // UNCOVER TASKS (+5 METAL, +3 GOLD) // PRESS [G] AT SPAWN FOR LEVIN'S SHOP</p>
+      <div class="cards">
+        <div class="card" onclick="startGame('spotlight')">
+          <div>
+            <h2>Spotlight <span class="badge" style="color:#fbbf24;">Sniper</span></h2>
+            <ul>
+              <li><strong>SP-07 Beam:</strong> Instant wall-piercing spotlight ray (68 DMG, 2.8s CD).</li>
+              <li><strong>RMB Spotlight (4s):</strong> Full-map X-Ray &amp; target spotlight (blocked by Smoke Nades!).</li>
+              <li><strong>Shovel &amp; Hammer:</strong> 1x dig (10 hits Metal); builds Dirt &amp; Metal (3/2/2 clicks).</li>
+            </ul>
+          </div>
+          <button>[ DEPLOY SPOTLIGHT ]</button>
+        </div>
+
+        <div class="card" onclick="startGame('digger')">
+          <div>
+            <h2>Digger <span class="badge" style="color:#f87171;">Breacher</span></h2>
+            <ul>
+              <li><strong>Shotty:</strong> 16&times;5 pellets (80 DMG) with strong backwards recoil boost.</li>
+              <li><strong>Shovel (0.1s CD):</strong> Hyper-speed excavation—carves tunnels through dirt rapidly.</li>
+              <li><strong>Hammer (Dirt Only):</strong> Slow manual building (Wall 4 clicks, Window/Floor 3 clicks).</li>
+            </ul>
+          </div>
+          <button>[ DEPLOY DIGGER ]</button>
+        </div>
+
+        <div class="card" onclick="startGame('builder')">
+          <div>
+            <h2>Builder <span class="badge" style="color:#a78bfa;">Fortifier</span></h2>
+            <ul>
+              <li><strong>Tec-9:</strong> Rapid-fire SMG (9 DMG per shot) for suppressing tunnels.</li>
+              <li><strong>Pickaxe:</strong> Slow 2-hit Dirt mining, shatters Iron Ore &amp; Metal in 1 click!</li>
+              <li><strong>Hammer (Metal Only):</strong> Wall 1 click, Window 1 click, Floor 3 clicks.</li>
+            </ul>
+          </div>
+          <button>[ DEPLOY BUILDER ]</button>
+        </div>
+
+        <div class="card" onclick="startGame('medic')">
+          <div>
+            <h2>Medic <span class="badge" style="color:#38bdf8;">Necro-Support</span></h2>
+            <ul>
+              <li><strong>Mediqualizer:</strong> 17 DMG + 2 DPS Poison for 4s on foes (or heals allies).</li>
+              <li><strong>Heavy Shovel (0.5&times;):</strong> 2 hits Dirt, 20 hits Metal. Stick to teammates!</li>
+              <li><strong>ULTRAKit:</strong> Resurrects dead allies within 6s (65 Max HP, -10 HP &amp; greener per revive).</li>
+            </ul>
+          </div>
+          <button>[ DEPLOY MEDIC ]</button>
+        </div>
       </div>
-      <div class="stat-pill" style="color: var(--accent-gold);" id="hud-points">💰 15 PTS</div>
-      <button class="btn btn-secondary" style="padding: 2px 8px; font-size: 0.72rem;" onclick="returnToMenu()">Quit</button>
     </div>
-  </header>
 
-  <main>
-    <section id="menu-screen">
-      <div class="menu-header-row">
-        <div>
-          <h1 class="hero-title"><span style="color:var(--accent-gold)">CS</span>HESS</h1>
-          <p class="hero-sub">Tactical Fog-of-War Chess • Economy Buy Rounds • Ranked Device Elo</p>
-        </div>
-        <div class="elo-banner">
-          <span>🏆 Permanent Elo: <strong id="menu-player-elo">150</strong></span>
-          <span style="font-size:0.72rem; color:var(--text-muted);" id="menu-elo-mult">1x Elo</span>
-        </div>
-      </div>
-
-      <div class="menu-split">
-        <div class="mode-grid">
-          <div class="mode-card" onclick="startGame('training')">
+    <!-- In-Game HUD -->
+    <div id="hud">
+      <div class="hud-top">
+        <div class="panel-box">
+          <div class="stats-row">
             <div>
-              <span class="mode-badge badge-train">Warmup</span>
-              <h3>Training</h3>
-              <ul class="mode-details">
-                <li>• <strong>Rounds:</strong> 3 Rounds (Bo3)</li>
-                <li>• <strong>Bot:</strong> 100 Elo</li>
-                <li>• <strong>Reward:</strong> <span id="elo-gain-training" style="color:var(--accent-green); font-weight:700;">+20 Elo</span></li>
-              </ul>
+              <span id="hud-class" style="color:var(--accent); text-transform:uppercase;">SPOTLIGHT</span>
+              <button class="btn-switch" onclick="openClassSelect()">[C] Class</button>
+              <button class="btn-switch" id="btn-mobile-toggle" onclick="MobileControls.toggle()">[M] Mobile: OFF</button>
+              <div class="bar-wrap"><div id="hp-bar" class="bar-fill"></div></div>
             </div>
-            <div class="btn">Play Training</div>
+            <div class="res-pill" id="spotlight-fuel-pill" style="display:none; border-color:#fbbf24;">Beam: <span id="spotlight-fuel">4.0</span>s</div>
+            <div class="res-pill" id="ssoda-pill" style="display:none; border-color:#38bdf8; color:#7dd3fc;">SSoda: <span id="ssoda-sec">0.0</span>s</div>
+            <div class="res-pill" id="mod-pill" style="display:none; border-color:#c084fc; color:#e9d5ff;">Mod: <span id="hud-mod">None</span></div>
+            <div class="res-pill" id="hearing-pill" style="display:none; border-color:#4ade80; color:#86efac;">Hearing Aid: ON</div>
+            <div class="res-pill">Dirt: <span id="res-dirt">10</span></div>
+            <div class="res-pill">Metal: <span id="res-metal">6</span></div>
+            <div class="res-pill" style="border-color:#facc15; color:#fef08a;"><span class="gold-coin"></span> Gold: <span id="res-gold">0</span>g</div>
+            <div class="res-pill"><span id="match-timer">30:00</span></div>
           </div>
+        </div>
 
-          <div class="mode-card" onclick="startGame('casual')">
+        <div class="panel-box controls-hint">
+          <strong>WASD</strong> Move &bull; <strong>Shift</strong> Sneak (Silent) &bull; <strong>LMB</strong> Use &bull; <strong>F</strong> Interact &bull; <strong>[G]</strong> Levin's Shop<br>
+          <strong>Slot [4] Utils (Max 3):</strong> Press <strong>4</strong> or <strong>E</strong> to cycle bought utils<br>
+          <strong>Hammer:</strong> <strong>Q</strong> Dirt/Metal &bull; <strong>R</strong> Wall/Window/Floor
+        </div>
+      </div>
+
+      <div id="feed"></div>
+
+      <div id="respawn-banner">
+        <h2>YOU ARE DEAD!</h2>
+        <p>Respawning in <span id="respawn-sec">6.0</span>s... (Medic ULTRAKit or SUPERKit can revive!)</p>
+      </div>
+
+      <!-- Levin's Gold Shop Modal -->
+      <div id="shop-modal">
+        <div class="shop-top">
+          <h3>TOOLS AND UTILS AND STUFFS // GOLD: <span id="shop-gold">0</span>g // SLOTS: <span id="shop-slots">0</span>/3</h3>
+          <button class="task-close" onclick="closeShopModal()" title="Close [G or X]">X</button>
+        </div>
+        <div class="shop-body">
+          <div class="levin-box">
             <div>
-              <span class="mode-badge badge-casual">Standard</span>
-              <h3>Casual</h3>
-              <ul class="mode-details">
-                <li>• <strong>Rounds:</strong> 7 Rounds (First to 4)</li>
-                <li>• <strong>Bot:</strong> 200 Elo</li>
-                <li>• <strong>Reward:</strong> <span id="elo-gain-casual" style="color:var(--accent-ct); font-weight:700;">+40 Elo</span></li>
-              </ul>
+              <canvas id="levin-canvas" width="150" height="150"></canvas>
+              <div class="levin-name">LEVIN (SHOPKEEPER)</div>
             </div>
-            <div class="btn">Play Casual</div>
+            <div class="levin-quote" id="levin-quote">"hooowdy, buy up anything y' may need."</div>
           </div>
+          <div class="shop-items" id="shop-items"></div>
+        </div>
+      </div>
 
-          <div class="mode-card" onclick="startGame('competitive')">
+      <!-- Connor's Workshop Modal -->
+      <div id="workshop-modal">
+        <div class="shop-top">
+          <h3 style="color:#c084fc;">CONNOR'S WORKSHOP // METAL: <span id="ws-metal">0</span> // GOLD: <span id="ws-gold">0</span>g</h3>
+          <button class="task-close" onclick="AttachmentSystem.close()" title="Close [F or X]">X</button>
+        </div>
+        <div class="ws-body">
+          <div class="connor-box">
             <div>
-              <span class="mode-badge badge-comp">Ranked</span>
-              <h3>Competitive</h3>
-              <ul class="mode-details">
-                <li>• <strong>Rounds:</strong> 12 Rounds (First to 7)</li>
-                <li>• <strong>Bot:</strong> 250–300 Elo (Random)</li>
-                <li>• <strong>Reward:</strong> <span id="elo-gain-competitive" style="color:var(--accent-t); font-weight:700;">+65 Elo</span></li>
-              </ul>
+              <canvas id="connor-canvas" width="140" height="140"></canvas>
+              <div class="levin-name" style="color:#c084fc;">CONNOR (SKELETON WIZARD)</div>
             </div>
-            <div class="btn">Play Competitive</div>
-          </div>
-
-          <div class="mode-card" onclick="startGame('local')">
-            <div>
-              <span class="mode-badge badge-local">Pass &amp; Play</span>
-              <h3>Local Multiplayer</h3>
-              <ul class="mode-details">
-                <li>• <strong>Rounds:</strong> 7 Rounds (P1 vs P2)</li>
-                <li>• <strong>Rules:</strong> Full Map • No Perks</li>
-                <li>• <strong>Reward:</strong> Unranked (0 Elo)</li>
-              </ul>
-            </div>
-            <div class="btn" style="background:#d2a8ff;">Play Local 1v1</div>
-          </div>
-        </div>
-
-        <div class="mod-bar">
-          <div style="font-weight:800; font-size:0.78rem; color:var(--text-main);">⚙️ Modifiers (Mix &amp; Match)</div>
-          <div class="mod-grid">
-            <label class="mod-toggle" id="mod-card-trainer">
-              <input type="checkbox" id="opt-trainer" onchange="syncModifierUI()" />
-              <div>
-                <div class="mod-title">🎓 Trainer (0x Elo)</div>
-                <div class="mod-desc">Middle-Mouse/Button <strong>Undo</strong> + live 👍/👎 move rating.</div>
-              </div>
-            </label>
-
-            <label class="mod-toggle" id="mod-card-infinite">
-              <input type="checkbox" id="opt-infinite" onchange="syncModifierUI()" />
-              <div>
-                <div class="mod-title">♾️ Infinite Moves (1.5x Elo)</div>
-                <div class="mod-desc">Removes the 35-turn Tactical Tie limit completely.</div>
-              </div>
-            </label>
-
-            <label class="mod-toggle" id="mod-card-rapid">
-              <input type="checkbox" id="opt-rapid" onchange="syncModifierUI()" />
-              <div>
-                <div class="mod-title">⚡ Rapid (3x Elo)</div>
-                <div class="mod-desc"><strong>1:00 clock</strong> (+5s/move). Unlimited moves while bot thinks 3–10s!</div>
-              </div>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <div class="map-maker-bar" style="flex-direction:column; align-items:stretch; gap:6px;">
-        <div style="font-weight:800; font-size:0.8rem; color:var(--text-main);">🤖 Custom Bots Roster</div>
-        <div id="custom-bots-list" style="display:flex; gap:8px; overflow-x:auto; padding-bottom:4px;"></div>
-      </div>
-
-      <div class="map-maker-bar">
-        <div>
-          <div style="font-weight: 800; font-size: 0.8rem; color: var(--text-main);">🛠️ Custom Map Maker, Colors &amp; JSON Import/Export</div>
-          <div style="font-size: 0.7rem; color: var(--text-muted);" id="map-source-status">Active Arena: Randomized Tactical Maps</div>
-        </div>
-        <div style="display: flex; gap: 6px;">
-          <button class="btn btn-secondary" onclick="openMapEditor()">Open Map Maker</button>
-          <button class="btn btn-secondary" id="btn-clear-custom-map" style="display: none;" onclick="disableCustomMap()">Use Random Maps</button>
-        </div>
-      </div>
-
-      <div class="rules-box">
-        <strong>Economy &amp; Stackable Rewards:</strong> Start at <strong>15 pts</strong> &amp; deploy all <strong>5 pieces</strong>. Base: Win <strong>+10</strong> | Tie <strong>+6</strong> | Loss <strong>+3</strong>.
-        Bonuses: <em>Pawn Back Rank</em> (+2) • <em>Queen Survived</em> (+5) • <em>King Survived</em> (+1) • <em>Early Rook Kill (&le;3 turns)</em> (+2) • <em>Blindness</em> (Win/Tie vs Bishop, +1).
-      </div>
-    </section>
-
-    <section id="editor-screen">
-      <div class="mobile-tab-bar">
-        <button class="mobile-tab-btn active" id="ed-tab-board" onclick="switchMobileEditorTab('board')">🗺️ Full Board</button>
-        <button class="mobile-tab-btn" id="ed-tab-tools" onclick="switchMobileEditorTab('tools')">🛠️ Map Tools</button>
-      </div>
-
-      <div class="board-wrapper" id="editor-board-pane">
-        <div class="board-topbar">
-          <div class="phase-indicator">MAP MAKER: Tap or drag to Build / Destroy / Paint</div>
-          <div style="font-size: 0.69rem; color: var(--text-muted);">Dashed border = Solid Wall</div>
-        </div>
-        <div class="editor-viewport"><div class="board-grid" id="editor-grid"></div></div>
-      </div>
-
-      <div class="side-panel" id="editor-tools-pane">
-        <div class="panel-title">
-          <span>🛠️ Map Tools &amp; JSON</span>
-          <button class="btn btn-secondary" style="padding: 2px 7px; font-size: 0.7rem;" onclick="closeMapEditor()">Back</button>
-        </div>
-        <div class="editor-tools">
-          <button class="tool-btn active" id="tool-build" onclick="setEditorTool('build')"><span>🧱 Build Wall</span><span style="font-size:0.65rem; color:var(--text-muted);">Solid</span></button>
-          <button class="tool-btn" id="tool-destroy" onclick="setEditorTool('destroy')"><span>💥 Destroy / Reset</span><span style="font-size:0.65rem; color:var(--text-muted);">Clear</span></button>
-          <button class="tool-btn" id="tool-paint" onclick="setEditorTool('paint')"><span>🎨 Paint Tile/Wall</span><input type="color" id="brush-tile-color" value="#2d6a4f" onclick="event.stopPropagation(); setEditorTool('paint');" /></button>
-          <div class="color-row"><span>Light Tiles</span><input type="color" id="theme-light-color" value="#364152" oninput="updateBoardTheme()" /></div>
-          <div class="color-row"><span>Dark Tiles</span><input type="color" id="theme-dark-color" value="#262f3d" oninput="updateBoardTheme()" /></div>
-          <div class="color-row"><span>Walls</span><input type="color" id="theme-wall-color" value="#0b0d11" oninput="updateBoardTheme()" /></div>
-          <div style="display: flex; gap: 4px;">
-            <button class="btn btn-secondary" style="flex:1; font-size:0.66rem; padding:4px;" onclick="editorRandomize()">Random</button>
-            <button class="btn btn-secondary" style="flex:1; font-size:0.66rem; padding:4px;" onclick="editorClearAll()">Clear</button>
-            <button class="btn btn-secondary" style="flex:1; font-size:0.66rem; padding:4px;" onclick="resetBoardTheme()">Reset Colors</button>
-          </div>
-          <div class="io-box">
-            <div style="display: flex; gap: 4px;">
-              <button class="btn btn-secondary" style="flex:1; font-size:0.66rem; padding:4px;" onclick="exportMapJsonFile()">⬇️ Export .json</button>
-              <button class="btn btn-secondary" style="flex:1; font-size:0.66rem; padding:4px;" onclick="triggerImportJsonFile()">⬆️ Import .json</button>
-              <input type="file" id="json-file-input" accept=".json,application/json" style="display:none;" onchange="handleImportJsonFile(event)" />
-            </div>
-            <textarea class="io-textarea" id="map-json-box" placeholder="Paste map JSON code here..."></textarea>
-            <div style="display: flex; gap: 4px;">
-              <button class="btn btn-secondary" style="flex:1; font-size:0.66rem; padding:4px;" onclick="copyMapJsonCode()">📋 Copy JSON</button>
-              <button class="btn btn-secondary" style="flex:1; font-size:0.66rem; padding:4px;" onclick="loadMapFromJsonBox()">📥 Load JSON</button>
-            </div>
-            <div class="editor-status" id="editor-status-msg"></div>
-          </div>
-        </div>
-        <div class="buy-footer">
-          <button class="btn btn-green" style="width: 100%; padding: 6px; font-size: 0.76rem;" onclick="saveCustomMap()">✅ Save &amp; Use Custom Map</button>
-        </div>
-      </div>
-    </section>
-
-    <section id="game-screen">
-      <div class="mobile-tab-bar">
-        <button class="mobile-tab-btn active" id="tab-btn-board" onclick="switchMobileGameTab('board')">♟️ Full Board</button>
-        <button class="mobile-tab-btn" id="tab-btn-menu" onclick="switchMobileGameTab('menu')">🛒 Buy Menu</button>
-      </div>
-
-      <div class="game-top-row">
-        <div class="board-wrapper" id="pane-board">
-          <div class="board-topbar">
-            <div class="phase-indicator" id="phase-text">BUY PHASE: Deploy all 5 pieces</div>
-            <div class="camera-controls">
-              <button class="btn btn-secondary" id="btn-zoom" onclick="toggleZoom()">🔍 Zoom: Tactical (1.35x)</button>
-              <button class="btn btn-secondary" onclick="cycleSpectatePiece()">👁️ Cycle Piece</button>
-              <button class="btn btn-secondary" onclick="clearAnnotations()">🧹 Clear Arrows</button>
+            <div style="width:100%;">
+              <canvas id="gun-preview-canvas" width="210" height="100"></canvas>
+              <div class="ws-gun-label" id="ws-gun-label">WEAPON BLUEPRINT</div>
             </div>
           </div>
-          <div class="viewport" id="viewport" oncontextmenu="return false;">
-            <div class="board-transform-layer" id="board-transform-layer">
-              <div class="board-grid" id="board-grid"></div>
-              <svg id="arrow-overlay" viewBox="0 0 1200 1200"></svg>
-            </div>
-          </div>
-        </div>
-
-        <div class="side-panel" id="pane-menu">
-          <div id="buy-panel">
-            <div class="panel-title">
-              <span id="buy-panel-heading">🛒 Buy Menu (Must Deploy 5)</span>
-              <span id="roster-count" style="font-size: 0.74rem; color: var(--accent-ct);">0 / 5</span>
-            </div>
-            <div class="shop-grid" id="shop-grid"></div>
-
-            <div class="buy-tier-sign tier-full-eco" id="buy-tier-sign">FULL ECO: 0 pts Spent</div>
-
-            <div class="buy-footer">
-              <div style="font-size: 0.67rem; font-weight: 700; margin-bottom: 2px;">Squad (Click × to refund):</div>
-              <div class="roster-bar" id="roster-bar"></div>
-              <div style="display: flex; gap: 5px; margin-top: 5px;">
-                <button class="btn btn-green" style="flex: 1; padding: 5px 8px; font-size: 0.75rem;" id="btn-ready" onclick="confirmBuyPhase()" disabled>Deploy 5/5 to Start</button>
-                <button class="btn btn-secondary" style="padding: 5px 8px; font-size: 0.75rem;" onclick="clearPurchases()">Reset</button>
-              </div>
-            </div>
-          </div>
-
-          <div id="combat-panel" style="display: none;">
-            <div class="panel-title">
-              <span>🎯 Spectate &amp; Status</span>
-              <span id="turn-indicator" style="font-size: 0.73rem; color: var(--accent-green);">YOUR TURN</span>
-            </div>
-            <div class="squad-quick-bar" id="squad-quick-bar"></div>
-            <div class="status-banner" id="vision-status-banner"></div>
-            <div class="status-banner" id="trainer-feedback-banner"></div>
-            <div style="font-size: 0.71rem; color: var(--text-muted); margin-top: 6px; line-height: 1.32; flex: 1;" id="selected-piece-info">
-              Right-click &amp; drag to draw arrows (single right-click undoes last arrow).
-            </div>
-            <div style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px;">
-              <button class="btn" id="btn-trainer-undo" style="display:none; width:100%; font-size:0.72rem; padding:4px;" onclick="undoTrainerMove()">↩️ Undo Move (or Middle Click)</button>
-              <button class="btn btn-secondary" style="flex: 1; font-size: 0.71rem; padding: 5px;" onclick="offerDraw()">Call Tactical Tie</button>
-              <button class="btn btn-danger" style="font-size: 0.71rem; padding: 5px 8px;" onclick="forfeitRound()">Forfeit</button>
-            </div>
-          </div>
+          <div class="shop-items" id="ws-items"></div>
         </div>
       </div>
 
-      <div class="bottom-log-bar">
-        <div class="panel-title" style="font-size: 0.73rem; padding-bottom: 2px;">
-          <span>📡 Combat Feed</span>
-          <span id="move-counter" style="font-size: 0.68rem; color: var(--text-muted);">Turn 1</span>
+      <!-- Task Minigame Modal -->
+      <div id="task-modal">
+        <div class="task-header">
+          <h3 id="task-title">GENERATOR TASK</h3>
+          <button class="task-close" onclick="closeTaskModal()" title="Close [F or X]">X</button>
         </div>
-        <div class="log-box" id="combat-log"></div>
+        <div class="task-sub" id="task-desc">Complete task to earn +5 Metal and +3 Gold.</div>
+        <canvas id="task-canvas" width="400" height="210"></canvas>
       </div>
-    </section>
-  </main>
 
-  <div class="modal-overlay" id="modal-overlay">
-    <div class="modal-card">
-      <h2 id="modal-title">Round Won!</h2>
-      <p id="modal-desc">+10 Points awarded.</p>
-      <div class="rewards-list" id="modal-rewards-list" style="display:none;"></div>
-      <button class="btn" id="modal-btn" onclick="nextRound()">Next Buy Phase</button>
+      <!-- Horizontal Mobile Controls Overlay -->
+      <div id="mobile-controls">
+        <div id="joy-left-zone" class="joy-zone left-joy">
+          <div class="joy-base"></div>
+          <div id="joy-left-knob" class="joy-knob"></div>
+        </div>
+
+        <div id="joy-right-zone" class="joy-zone right-joy">
+          <div class="joy-base"></div>
+          <div id="joy-right-knob" class="joy-knob"></div>
+        </div>
+
+        <div class="mobile-action-cluster">
+          <button id="m-btn-rmb" class="m-btn" onclick="MobileControls.toggleRmb()">SCOPE / LOB</button>
+          <button id="m-btn-sneak" class="m-btn" onclick="MobileControls.toggleSneak()">SNEAK</button>
+          <button class="m-btn" onclick="triggerInteractAction()">USE [F]</button>
+          <button class="m-btn" onclick="triggerShopAction()">SHOP [G]</button>
+          <button class="m-btn" onclick="cycleUtilAction()">CYCLE [E]</button>
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div id="hammer-menu"></div>
+        <div class="hotbar" id="hotbar"></div>
+      </div>
     </div>
   </div>
 
-  <script src="config.js"></script>
-  <script src="map-editor.js"></script>
-  <script src="bots.js"></script>
+  <!-- Modular Scripts -->
+  <script src="sfx.js"></script>
+  <script src="shop.js"></script>
+  <script src="attachments.js"></script>
+  <script src="mobile.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
