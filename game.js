@@ -99,7 +99,7 @@ const CLASSES = {
 
 // Game State
 let gameRunning = false;
-let matchTime = 30 * 60; // 30 minutes
+let matchTime = 30 * 60;
 let grid = [];
 let hiddenLava = [];
 let tileHp = [];
@@ -142,9 +142,10 @@ let lavaEncroachTimer = 14;
 
 function resizeCanvas() {
   const container = document.getElementById('game-container');
-  if (!container) return;
-  canvas.width = container.clientWidth || window.innerWidth;
-  canvas.height = container.clientHeight || window.innerHeight;
+  const w = (container && container.clientWidth) ? container.clientWidth : window.innerWidth;
+  const h = (container && container.clientHeight) ? container.clientHeight : window.innerHeight;
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
@@ -192,7 +193,6 @@ function initWorld() {
   buildProgress = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
   tasks = [];
 
-  // Outer unbreakable border + Iron Ore veins (10% muted)
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       if (r === 0 || r === ROWS - 1 || c === 0 || c === COLS - 1) {
@@ -211,7 +211,7 @@ function initWorld() {
     }
   }
 
-  // Hidden Lava Swarms (Multi-tile pockets beneath Dirt/Ore)
+  // Hidden Lava Swarms
   const pocketCount = 11;
   for (let p = 0; p < pocketCount; p++) {
     const pr = 4 + Math.floor(Math.random() * (ROWS - 8));
@@ -246,11 +246,11 @@ function initWorld() {
     }
   }
 
-  // Scatter Buried Tasks across the underground
+  // Scatter Buried Tasks
   const taskTypes = ['lever', 'wires', 'pump'];
   for (let i = 0; i < 14; i++) {
-    let tr = 3 + Math.floor(Math.random() * (ROWS - 6));
-    let tc = 6 + Math.floor(Math.random() * (COLS - 12));
+    const tr = 3 + Math.floor(Math.random() * (ROWS - 6));
+    const tc = 6 + Math.floor(Math.random() * (COLS - 12));
     if (grid[tr][tc] === 0) continue;
     hiddenLava[tr][tc] = false;
     tasks.push({
@@ -263,9 +263,13 @@ function initWorld() {
     });
   }
 
-  // Place Connor's 5 Buried Workshops (4 corners + 1 random)
-  if (typeof AttachmentSystem !== 'undefined') {
-    AttachmentSystem.generateWorkshops(ROWS, COLS, grid, hiddenLava);
+  // Place Connor's 5 Buried Workshops safely
+  try {
+    if (typeof AttachmentSystem !== 'undefined' && AttachmentSystem.generateWorkshops) {
+      AttachmentSystem.generateWorkshops(ROWS, COLS, grid, hiddenLava);
+    }
+  } catch (err) {
+    console.warn('AttachmentSystem init skipped:', err);
   }
 }
 
@@ -329,7 +333,6 @@ function createEntity(id, name, team, classKey, isPlayer = false) {
     selectedUtilIdx: 0,
     hasHearingAid: false,
     attachment: null,
-    // Bot AI properties
     botAngle: Math.random() * Math.PI * 2,
     botThinkTimer: 0.2 + Math.random() * 0.4,
     botTelegraph: 0,
@@ -338,12 +341,19 @@ function createEntity(id, name, team, classKey, isPlayer = false) {
 }
 
 function startGame(classKey) {
-  resizeCanvas();
-  document.getElementById('class-select').style.display = 'none';
-  document.getElementById('hud').style.display = 'block';
+  const cs = document.getElementById('class-select');
+  const hud = document.getElementById('hud');
+  if (cs) cs.style.display = 'none';
+  if (hud) hud.style.display = 'block';
 
-  if (typeof SoundSystem !== 'undefined') SoundSystem.init();
-  if (typeof MobileControls !== 'undefined') MobileControls.init();
+  resizeCanvas();
+
+  try {
+    if (typeof SoundSystem !== 'undefined' && SoundSystem.init) SoundSystem.init();
+    if (typeof MobileControls !== 'undefined' && MobileControls.init) MobileControls.init();
+  } catch (e) {
+    console.warn('Optional module init warning:', e);
+  }
 
   matchTime = 30 * 60;
   entities = [];
@@ -360,12 +370,11 @@ function startGame(classKey) {
   player = createEntity('player', 'You', 'blue', classKey, true);
   entities.push(player);
 
-  // Set default build material for class restrictions
   const cfg = CLASSES[classKey];
   if (!cfg.canBuildDirt && cfg.canBuildMetal) buildMaterial = 'metal';
   else buildMaterial = 'dirt';
 
-  // Populate 5v5 teams
+  // 5v5 Roster
   const botRoster = ['spotlight', 'digger', 'builder', 'medic'];
   for (let i = 1; i < 5; i++) {
     const bCls = botRoster[(i - 1) % botRoster.length];
@@ -393,10 +402,13 @@ function startGame(classKey) {
 }
 
 function openClassSelect() {
-  if (typeof ShopSystem !== 'undefined') ShopSystem.close();
-  if (typeof AttachmentSystem !== 'undefined') AttachmentSystem.close();
+  try {
+    if (typeof ShopSystem !== 'undefined') ShopSystem.close();
+    if (typeof AttachmentSystem !== 'undefined') AttachmentSystem.close();
+  } catch (_) {}
   closeTaskModal();
-  document.getElementById('class-select').style.display = 'flex';
+  const cs = document.getElementById('class-select');
+  if (cs) cs.style.display = 'flex';
 }
 
 // ============================================================================
@@ -411,14 +423,12 @@ function isSolidForMovement(r, c) {
 function blocksVision(r, c) {
   if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return true;
   const t = grid[r][c];
-  // Windows (5, 9), Empty (0), Floors (6, 10), and Lava (7) allow vision through
   return t === 1 || t === 2 || t === 3 || t === 4 || t === 8;
 }
 
 function blocksBullets(r, c) {
   if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return true;
   const t = grid[r][c];
-  // Windows (5, 9) allow bullets to pass through!
   return t === 1 || t === 2 || t === 3 || t === 4 || t === 8;
 }
 
@@ -471,7 +481,6 @@ function castVisionRay(ox, oy, angle, maxDist) {
     const r = Math.floor(y / TILE_SIZE);
     const c = Math.floor(x / TILE_SIZE);
     if (blocksVision(r, c)) {
-      // Extend slightly into the wall face so the wall surface itself is visible
       return { x: x + dx * 2.2, y: y + dy * 2.2 };
     }
     if (d > 24 && isInsideSmoke(x, y)) {
@@ -482,7 +491,6 @@ function castVisionRay(ox, oy, angle, maxDist) {
 }
 
 function moveEntityWithCollisions(ent, dt) {
-  // Handle 0.15s lava brink stop warning
   const nextX = ent.x + ent.vx * dt;
   const nextY = ent.y + ent.vy * dt;
   const nextR = Math.floor(nextY / TILE_SIZE);
@@ -503,10 +511,8 @@ function moveEntityWithCollisions(ent, dt) {
     ent.lastLavaTile = '';
   }
 
-  // Axis-separated circle vs tile collision
   const r = ent.radius;
-  // X axis
-  let tryX = ent.x + ent.vx * dt;
+  const tryX = ent.x + ent.vx * dt;
   const minR_x = Math.floor((ent.y - r + 2) / TILE_SIZE);
   const maxR_x = Math.floor((ent.y + r - 2) / TILE_SIZE);
   const checkC = Math.floor((tryX + (ent.vx >= 0 ? r : -r)) / TILE_SIZE);
@@ -516,8 +522,7 @@ function moveEntityWithCollisions(ent, dt) {
   }
   if (!hitX) ent.x = tryX;
 
-  // Y axis
-  let tryY = ent.y + ent.vy * dt;
+  const tryY = ent.y + ent.vy * dt;
   const minC_y = Math.floor((ent.x - r + 2) / TILE_SIZE);
   const maxC_y = Math.floor((ent.x + r - 2) / TILE_SIZE);
   const checkR = Math.floor((tryY + (ent.vy >= 0 ? r : -r)) / TILE_SIZE);
@@ -527,13 +532,12 @@ function moveEntityWithCollisions(ent, dt) {
   }
   if (!hitY) ent.y = tryY;
 
-  // Footstep sound & Hearing Aid cue (suppressed when holding Shift / sneaking)
   const spd = Math.hypot(ent.vx, ent.vy);
   if (spd > 35 && !ent.sneaking) {
     ent.stepTimer -= dt;
     if (ent.stepTimer <= 0) {
       ent.stepTimer = 0.34;
-      if (typeof SoundSystem !== 'undefined' && player && ent.id !== player.id) {
+      if (typeof SoundSystem !== 'undefined' && SoundSystem.playFootstep && player && ent.id !== player.id) {
         SoundSystem.playFootstep(ent, player.x, player.y);
       }
     }
@@ -549,7 +553,6 @@ function getEffectiveCooldown(ent, baseCd) {
     cd = Math.max(0.12, cd - 0.08);
   }
   if (ent.ssodaTimer > 0) {
-    // SSoda speeds up cooldowns, strictly capped at 0.2s minimum!
     cd = Math.max(0.2, cd * 0.6);
   }
   return cd;
@@ -559,7 +562,7 @@ function damageEntity(target, amount, attacker, isPoison = false) {
   if (!target || target.dead) return;
   target.hp -= amount;
 
-  if (target.isPlayer && !isPoison && typeof SoundSystem !== 'undefined') {
+  if (target.isPlayer && !isPoison && typeof SoundSystem !== 'undefined' && SoundSystem.playHurt) {
     SoundSystem.playHurt(target);
   }
 
@@ -591,10 +594,9 @@ function fireWeapon(ent) {
   ent.weaponTimer = getEffectiveCooldown(ent, cfg.weaponCd);
   ent.muzzleFlash = 0.08;
 
-  if (typeof SoundSystem !== 'undefined' && player && ent.id !== player.id) {
-    SoundSystem.playGunshot(ent, player.x, player.y);
-  } else if (typeof SoundSystem !== 'undefined' && player && ent.id === player.id) {
-    SoundSystem.beep(210, 0.07, 'sawtooth', 0.16);
+  if (typeof SoundSystem !== 'undefined' && player) {
+    if (ent.id !== player.id && SoundSystem.playGunshot) SoundSystem.playGunshot(ent, player.x, player.y);
+    else if (ent.id === player.id && SoundSystem.beep) SoundSystem.beep(210, 0.07, 'sawtooth', 0.16);
   }
 
   const mod = ent.attachment;
@@ -615,7 +617,6 @@ function fireWeapon(ent) {
   };
 
   if (ent.classKey === 'spotlight') {
-    // SP-07 Wall-piercing hitscan beam (68 DMG)
     const maxRange = 1350;
     const endX = ent.x + Math.cos(ent.angle) * maxRange;
     const endY = ent.y + Math.sin(ent.angle) * maxRange;
@@ -624,7 +625,6 @@ function fireWeapon(ent) {
 
     for (const other of entities) {
       if (other.dead || other.team === ent.team) continue;
-      // Point-to-segment distance
       const dx = endX - ent.x;
       const dy = endY - ent.y;
       const lenSq = dx * dx + dy * dy;
@@ -648,7 +648,6 @@ function fireWeapon(ent) {
     }
     consumeCharge();
   } else if (ent.classKey === 'digger') {
-    // Shotty: 16x5 pellets (or +6 pellets with +2 DMG on Slugs) + backwards recoil
     const pelletCount = hasSlugs ? 11 : 5;
     const pelletDmg = hasSlugs ? 18 : 16;
     const spread = 0.28;
@@ -669,13 +668,11 @@ function fireWeapon(ent) {
         salt: hasSalt
       });
     }
-    // Strong backwards recoil impulse
     ent.x -= Math.cos(ent.angle) * 16;
     ent.y -= Math.sin(ent.angle) * 16;
     if (ent.isPlayer) camera.shake = 5;
     consumeCharge();
   } else if (ent.classKey === 'builder') {
-    // Tec-9: 9 DMG (+6 with Cow's Neck)
     const dmg = (hasFyreWreck ? 10 : 9) + (hasCowsNeck && !hasFyreWreck ? 6 : 0);
     const a = ent.angle + (Math.random() - 0.5) * 0.08;
     projectiles.push({
@@ -694,7 +691,6 @@ function fireWeapon(ent) {
     });
     consumeCharge();
   } else if (ent.classKey === 'medic') {
-    // Mediqualizer: 17 DMG + 2 DPS poison on foes, or heals allies (+18 HP)
     const dmg = (hasFyreWreck ? 10 : (hasZombifier ? 6 : 17)) + (hasCowsNeck && !hasFyreWreck && !hasZombifier ? 6 : 0);
     projectiles.push({
       x: ent.x + Math.cos(ent.angle) * 20,
@@ -714,7 +710,7 @@ function fireWeapon(ent) {
   }
 }
 
-function useDigTool(ent, targetX, targetY) {
+function useDigTool(ent) {
   const cfg = CLASSES[ent.classKey];
   if (ent.toolTimer > 0) return;
   ent.toolTimer = getEffectiveCooldown(ent, cfg.digCd);
@@ -746,7 +742,6 @@ function useDigTool(ent, targetX, targetY) {
     const c = Math.floor(px / TILE_SIZE);
     if (r < 0 || r >= ROWS || c < 0 || c >= COLS) break;
     const t = grid[r][c];
-    // Never dig exposed lava (7) or empty floor (0) or lava floors (6, 10)
     if (t === 1 || t === 2 || t === 3 || t === 4 || t === 5 || t === 8 || t === 9) {
       hitR = r;
       hitC = c;
@@ -761,19 +756,18 @@ function useDigTool(ent, targetX, targetY) {
     return;
   }
 
-  if (typeof SoundSystem !== 'undefined' && player) {
+  if (typeof SoundSystem !== 'undefined' && SoundSystem.playDig && player) {
     SoundSystem.playDig(ent, player.x, player.y, player.team);
   }
 
-  // Calculate mining power per click
   const isMetalBlock = (t === 2 || t === 8 || t === 9);
   let hitPower = 1;
   if (ent.classKey === 'builder' && isMetalBlock) {
-    hitPower = 10; // Builder pickaxe shatters Iron Ore & Metal in 1 click!
+    hitPower = 10;
   } else if ((ent.classKey === 'builder' || ent.classKey === 'medic') && !isMetalBlock) {
-    hitPower = 0.5; // 2 clicks for Dirt
+    hitPower = 0.5;
   } else if (ent.classKey === 'medic' && isMetalBlock) {
-    hitPower = 0.5; // 20 clicks for Metal
+    hitPower = 0.5;
   }
 
   tileHp[hitR][hitC] -= hitPower;
@@ -788,7 +782,7 @@ function useDigTool(ent, targetX, targetY) {
     tileHp[hitR][hitC] = 0;
     tileMaxHp[hitR][hitC] = 0;
     if (hiddenLava[hitR][hitC]) {
-      grid[hitR][hitC] = 7; // Uncovered Lava!
+      grid[hitR][hitC] = 7;
       hiddenLava[hitR][hitC] = false;
       spawnParticles((hitC + 0.5) * TILE_SIZE, (hitR + 0.5) * TILE_SIZE, '#f97316', 12, 130);
     } else {
@@ -800,7 +794,6 @@ function useDigTool(ent, targetX, targetY) {
 function useHammerOrUltraKit(ent, targetX, targetY, dt) {
   const cfg = CLASSES[ent.classKey];
 
-  // Medic ULTRAKit: Hold LMB near dead teammate within 6s window for 2s to resurrect
   if (ent.classKey === 'medic') {
     let targetDead = null;
     for (const ally of entities) {
@@ -821,13 +814,12 @@ function useHammerOrUltraKit(ent, targetX, targetY, dt) {
         targetDead.hp = newMax;
         addFeed(`${ent.name} resurrected ${targetDead.name} (${newMax} Max HP)!`, '#4ade80');
         addFloatText(targetDead.x, targetDead.y - 24, `REVIVED (${newMax} HP)`, '#4ade80');
-        if (typeof SoundSystem !== 'undefined') SoundSystem.playHeal(targetDead);
+        if (typeof SoundSystem !== 'undefined' && SoundSystem.playHeal) SoundSystem.playHeal(targetDead);
       }
     }
     return;
   }
 
-  // Hammer Building (1-block reach)
   if (ent.toolTimer > 0) return;
   ent.toolTimer = getEffectiveCooldown(ent, 0.24);
   ent.swingAnim = 0.15;
@@ -849,7 +841,6 @@ function useHammerOrUltraKit(ent, targetX, targetY, dt) {
   if (piece === 'floor' && curTile !== 7) return;
   if (piece !== 'floor' && curTile !== 0) return;
 
-  // Prevent walling directly on top of a living player
   if (piece !== 'floor') {
     const cx = (c + 0.5) * TILE_SIZE;
     const cy = (r + 0.5) * TILE_SIZE;
@@ -886,7 +877,7 @@ function useHammerOrUltraKit(ent, targetX, targetY, dt) {
 }
 
 // ============================================================================
-// UTILITY BELT & GRENADES (LMB Quick/0.6s Bounce Aim, RMB Over-Wall Zoom Lob)
+// UTILITY BELT & GRENADES
 // ============================================================================
 function isGrenadeItem(item) {
   return item && (item.id === 'smoke' || item.id === 'he' || item.id === 'molly');
@@ -931,9 +922,8 @@ function useNonGrenadeUtil(ent) {
     ent.hp = Math.min(ent.maxHp, ent.hp + 50);
     ent.utils.splice(ent.selectedUtilIdx, 1);
     addFloatText(ent.x, ent.y - 24, '+50 HP', '#4ade80');
-    if (typeof SoundSystem !== 'undefined') SoundSystem.playHeal(ent);
+    if (typeof SoundSystem !== 'undefined' && SoundSystem.playHeal) SoundSystem.playHeal(ent);
   } else if (item.id === 'superkit') {
-    // Revive nearest dead teammate in 0.5s instant use -> 40 HP
     let targetDead = null;
     for (const ally of entities) {
       if (!ally.dead || ally.team !== ent.team || ally.id === ent.id) continue;
@@ -949,7 +939,7 @@ function useNonGrenadeUtil(ent) {
       targetDead.hp = 40;
       ent.utils.splice(ent.selectedUtilIdx, 1);
       addFeed(`SUPERKit revived ${targetDead.name} at 40 HP!`, '#4ade80');
-      if (typeof SoundSystem !== 'undefined') SoundSystem.playHeal(targetDead);
+      if (typeof SoundSystem !== 'undefined' && SoundSystem.playHeal) SoundSystem.playHeal(targetDead);
     } else {
       addFeed('Stand next to a dead teammate to use SUPERKit!', '#f87171');
       return;
@@ -982,7 +972,7 @@ function getNearbyTask(ent) {
 function completeTask(t, ent) {
   if (!t || t.completed) return;
   t.completed = true;
-  t.decayTimer = 45 + Math.random() * 25; // Breaks again later for renewable gold!
+  t.decayTimer = 45 + Math.random() * 25;
   ent.metal += 5;
   ent.gold += 3;
   if (ent.isPlayer) {
@@ -1103,14 +1093,13 @@ if (taskCanvasEl) {
 }
 
 // ============================================================================
-// BOT AI (Class-Specific Brains)
+// BOT AI
 // ============================================================================
 function updateBotAI(bot, dt) {
   if (bot.dead) return;
   const cfg = CLASSES[bot.classKey];
   bot.botThinkTimer -= dt;
 
-  // Find nearest visible enemy
   let nearestEnemy = null;
   let bestEnemyDist = 560;
   for (const other of entities) {
@@ -1122,7 +1111,6 @@ function updateBotAI(bot, dt) {
     }
   }
 
-  // Medic priority: revive dead teammate within range
   if (bot.classKey === 'medic' && !nearestEnemy) {
     for (const ally of entities) {
       if (!ally.dead || ally.team !== bot.team || ally.id === bot.id) continue;
@@ -1141,18 +1129,14 @@ function updateBotAI(bot, dt) {
     }
   }
 
-  // Non-digger bots solve nearby uncovered tasks
   if (bot.classKey !== 'digger' && !nearestEnemy) {
     const nearT = getNearbyTask(bot);
-    if (nearT) {
-      completeTask(nearT, bot);
-    }
+    if (nearT) completeTask(nearT, bot);
   }
 
   if (nearestEnemy) {
     const rawAng = Math.atan2(nearestEnemy.y - bot.y, nearestEnemy.x - bot.x);
     if (bot.classKey === 'spotlight') {
-      // Spotlight bot telegraphs with distance-based shake
       bot.spotlightActive = true;
       bot.botTelegraph += dt;
       const shakeAmt = Math.min(0.22, (bestEnemyDist / 900) * 0.18);
@@ -1178,7 +1162,7 @@ function updateBotAI(bot, dt) {
     }
 
     if (bot.classKey === 'digger' && bestEnemyDist < 68) {
-      useDigTool(bot, nearestEnemy.x, nearestEnemy.y);
+      useDigTool(bot);
     } else {
       fireWeapon(bot);
     }
@@ -1195,15 +1179,13 @@ function updateBotAI(bot, dt) {
     bot.vx = Math.cos(bot.angle) * cfg.speed * 0.85;
     bot.vy = Math.sin(bot.angle) * cfg.speed * 0.85;
 
-    // Dig if blocked by dirt/ore ahead
     const aheadR = Math.floor((bot.y + Math.sin(bot.angle) * 44) / TILE_SIZE);
     const aheadC = Math.floor((bot.x + Math.cos(bot.angle) * 44) / TILE_SIZE);
     if (aheadR > 0 && aheadR < ROWS - 1 && aheadC > 0 && aheadC < COLS - 1) {
       const t = grid[aheadR][aheadC];
       if (t === 1 || t === 2 || t === 4 || t === 5) {
-        useDigTool(bot, (aheadC + 0.5) * TILE_SIZE, (aheadR + 0.5) * TILE_SIZE);
+        useDigTool(bot);
       } else if (t === 7 && (bot.dirt > 0 || bot.metal > 0)) {
-        // Bridge lava
         useHammerOrUltraKit(bot, (aheadC + 0.5) * TILE_SIZE, (aheadR + 0.5) * TILE_SIZE, dt);
       }
     }
@@ -1218,7 +1200,6 @@ function update(dt) {
 
   matchTime = Math.max(0, matchTime - dt);
 
-  // Late-game Ore Mineralization & 6-Minute Lava Encroachment (preserving Connor's 3x3 safe zones)
   oreRegenTimer -= dt;
   if (oreRegenTimer <= 0) {
     oreRegenTimer = 24;
@@ -1234,7 +1215,7 @@ function update(dt) {
     }
   }
 
-  // After 6 minutes elapsed (matchTime <= 24 * 60), tunnels slowly encroach with lava from edges
+  // After 6 minutes elapsed, tunnels slowly encroach with lava while protecting Connor's 3x3 chambers
   if (matchTime <= 24 * 60) {
     lavaEncroachTimer -= dt;
     if (lavaEncroachTimer <= 0) {
@@ -1244,9 +1225,8 @@ function update(dt) {
         const cc = 6 + Math.floor(Math.random() * (COLS - 12));
         if (grid[rr][cc] !== 0) continue;
 
-        // Keep Connor's Workshop 3x3 chambers clear of lava!
         let nearConnor = false;
-        if (typeof AttachmentSystem !== 'undefined') {
+        if (typeof AttachmentSystem !== 'undefined' && AttachmentSystem.workshops) {
           for (const w of AttachmentSystem.workshops) {
             if (Math.abs(rr - w.row) <= 1 && Math.abs(cc - w.col) <= 1) {
               nearConnor = true;
@@ -1256,7 +1236,6 @@ function update(dt) {
         }
         if (nearConnor) continue;
 
-        // Prefer dead-ends / edges touching solid rock
         let solidNeighbors = 0;
         if (grid[rr - 1][cc] !== 0) solidNeighbors++;
         if (grid[rr + 1][cc] !== 0) solidNeighbors++;
@@ -1271,13 +1250,10 @@ function update(dt) {
     }
   }
 
-  // Completed tasks break open again after decay timer
   for (const t of tasks) {
     if (t.completed && t.decayTimer > 0) {
       t.decayTimer -= dt;
-      if (t.decayTimer <= 0) {
-        t.completed = false;
-      }
+      if (t.decayTimer <= 0) t.completed = false;
     }
   }
 
@@ -1309,7 +1285,6 @@ function update(dt) {
     player.vx = ix * spd;
     player.vy = iy * spd;
 
-    // Aim angle
     if (typeof MobileControls !== 'undefined' && MobileControls.enabled && MobileControls.aimActive) {
       player.angle = MobileControls.aimAngle;
       mouse.worldX = player.x + Math.cos(player.angle) * 260;
@@ -1320,7 +1295,6 @@ function update(dt) {
       player.angle = Math.atan2(mouse.worldY - player.y, mouse.worldX - player.x);
     }
 
-    // RMB Zoom / Spotlight / Binoculars / Over-wall Grenade Lob
     const rmbActive = mouse.rmbDown || (typeof MobileControls !== 'undefined' && MobileControls.enabled && MobileControls.rmbToggle);
     const selUtil = player.utils[player.selectedUtilIdx];
 
@@ -1337,7 +1311,6 @@ function update(dt) {
       selUtil.fuel = Math.max(0, (selUtil.fuel ?? 10.0) - dt);
       camera.zoom += (0.58 - camera.zoom) * 0.12;
       if (selUtil.fuel <= 0) {
-        // Binoculars shatter & knock you violently backwards!
         player.utils.splice(player.selectedUtilIdx, 1);
         if (player.selectedUtilIdx >= player.utils.length) player.selectedUtilIdx = Math.max(0, player.utils.length - 1);
         player.x -= Math.cos(player.angle) * 44;
@@ -1349,7 +1322,6 @@ function update(dt) {
         renderHotbar();
       }
     } else if (rmbActive && activeSlot === 3 && isGrenadeItem(selUtil)) {
-      // Zoom out to aim grenade over walls
       player.spotlightActive = false;
       camera.zoom += (0.64 - camera.zoom) * 0.12;
     } else {
@@ -1360,11 +1332,10 @@ function update(dt) {
       camera.zoom += (1.0 - camera.zoom) * 0.15;
     }
 
-    // Continuous LMB hold actions
     const lmbActive = mouse.down || (typeof MobileControls !== 'undefined' && MobileControls.enabled && MobileControls.aimActive);
     if (lmbActive && !isModalOpen()) {
       if (activeSlot === 0) fireWeapon(player);
-      else if (activeSlot === 1) useDigTool(player, mouse.worldX, mouse.worldY);
+      else if (activeSlot === 1) useDigTool(player);
       else if (activeSlot === 2) useHammerOrUltraKit(player, mouse.worldX, mouse.worldY, dt);
       else if (activeSlot === 3 && isGrenadeItem(selUtil) && grenadePrimedOnDown) {
         grenadeHoldTime += dt;
@@ -1401,24 +1372,19 @@ function update(dt) {
       continue;
     }
 
-    if (!ent.isPlayer) {
-      updateBotAI(ent, dt);
-    }
-
+    if (!ent.isPlayer) updateBotAI(ent, dt);
     moveEntityWithCollisions(ent, dt);
 
-    // Poison damage over time
     if (ent.poisonTimer > 0) {
       ent.poisonTimer -= dt;
       damageEntity(ent, ent.poisonDps * dt, null, true);
     }
 
-    // FyreWreck 5s countdown explosion
     if (ent.fyrewreckTimer > 0) {
       ent.fyrewreckTimer -= dt;
       if (ent.fyrewreckTimer <= 0) {
         spawnParticles(ent.x, ent.y, '#f97316', 24, 240);
-        if (typeof SoundSystem !== 'undefined' && player) SoundSystem.playExplosion(ent, player.x, player.y);
+        if (typeof SoundSystem !== 'undefined' && SoundSystem.playExplosion && player) SoundSystem.playExplosion(ent, player.x, player.y);
         for (const other of entities) {
           if (other.dead) continue;
           if (Math.hypot(other.x - ent.x, other.y - ent.y) <= 135) {
@@ -1428,21 +1394,17 @@ function update(dt) {
       }
     }
 
-    // Lava & Fragile Dirt Floor hazard checks
     const tr = Math.floor(ent.y / TILE_SIZE);
     const tc = Math.floor(ent.x / TILE_SIZE);
     if (tr >= 0 && tr < ROWS && tc >= 0 && tc < COLS) {
       const tile = grid[tr][tc];
       if (tile === 7) {
         damageEntity(ent, 30 * dt, null, true);
-      } else if (tile === 6) {
-        // Dirt floor over lava degrades over 30 footsteps
-        if (Math.hypot(ent.vx, ent.vy) > 20) {
-          dirtFloorSteps[tr][tc] += dt * 4.5;
-          if (dirtFloorSteps[tr][tc] >= 30) {
-            grid[tr][tc] = 7;
-            spawnParticles((tc + 0.5) * TILE_SIZE, (tr + 0.5) * TILE_SIZE, '#f97316', 10, 120);
-          }
+      } else if (tile === 6 && Math.hypot(ent.vx, ent.vy) > 20) {
+        dirtFloorSteps[tr][tc] += dt * 4.5;
+        if (dirtFloorSteps[tr][tc] >= 30) {
+          grid[tr][tc] = 7;
+          spawnParticles((tc + 0.5) * TILE_SIZE, (tr + 0.5) * TILE_SIZE, '#f97316', 10, 120);
         }
       }
     }
@@ -1482,7 +1444,7 @@ function update(dt) {
           } else {
             ent.hp = Math.min(ent.maxHp, ent.hp + 18);
             addFloatText(ent.x, ent.y - 22, '+18 HP', '#38bdf8');
-            if (typeof SoundSystem !== 'undefined') SoundSystem.playHeal(ent);
+            if (typeof SoundSystem !== 'undefined' && SoundSystem.playHeal) SoundSystem.playHeal(ent);
           }
           projectiles.splice(i, 1);
           break;
@@ -1509,7 +1471,7 @@ function update(dt) {
     }
   }
 
-  // Update Grenades (Wall bouncing unless thrown over walls via RMB)
+  // Update Grenades
   for (let i = grenades.length - 1; i >= 0; i--) {
     const g = grenades[i];
     g.fuse -= dt;
@@ -1540,7 +1502,7 @@ function update(dt) {
         spawnParticles(g.x, g.y, '#94a3b8', 18, 130);
       } else if (g.type === 'he') {
         spawnParticles(g.x, g.y, '#f97316', 24, 230);
-        if (typeof SoundSystem !== 'undefined') SoundSystem.playExplosion(g, player.x, player.y);
+        if (typeof SoundSystem !== 'undefined' && SoundSystem.playExplosion) SoundSystem.playExplosion(g, player.x, player.y);
         for (const ent of entities) {
           if (!ent.dead && Math.hypot(ent.x - g.x, ent.y - g.y) <= 135) {
             damageEntity(ent, 70, g.owner);
@@ -1554,7 +1516,6 @@ function update(dt) {
     }
   }
 
-  // Update Smokes & Mollies
   for (let i = smokes.length - 1; i >= 0; i--) {
     smokes[i].life -= dt;
     if (smokes[i].life <= 0) smokes.splice(i, 1);
@@ -1570,7 +1531,6 @@ function update(dt) {
     if (m.life <= 0) mollies.splice(i, 1);
   }
 
-  // Update Rays, Particles & Floating Texts
   for (let i = rays.length - 1; i >= 0; i--) {
     rays[i].life -= dt;
     if (rays[i].life <= 0) rays.splice(i, 1);
@@ -1589,12 +1549,11 @@ function update(dt) {
     if (ft.life <= 0) floatingTexts.splice(i, 1);
   }
 
-  // Smooth Camera Follow + Shake
   camera.x += (player.x - camera.x) * 0.18;
   camera.y += (player.y - camera.y) * 0.18;
   if (camera.shake > 0) camera.shake = Math.max(0, camera.shake - dt * 28);
 
-  if (typeof SoundSystem !== 'undefined') SoundSystem.update(dt);
+  if (typeof SoundSystem !== 'undefined' && SoundSystem.update) SoundSystem.update(dt);
   updateHUD();
 }
 
@@ -1603,8 +1562,9 @@ function update(dt) {
 // ============================================================================
 function render() {
   if (!player) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (canvas.width === 0 || canvas.height === 0) resizeCanvas();
 
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#090604';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -1616,7 +1576,6 @@ function render() {
   ctx.scale(camera.zoom, camera.zoom);
   ctx.translate(-camera.x, -camera.y);
 
-  // Visible tile bounds
   const halfW = (canvas.width / 2) / camera.zoom + TILE_SIZE;
   const halfH = (canvas.height / 2) / camera.zoom + TILE_SIZE;
   const startC = Math.max(0, Math.floor((camera.x - halfW) / TILE_SIZE));
@@ -1640,18 +1599,15 @@ function render() {
         ctx.lineWidth = 1;
         ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
       } else if (t === 1) {
-        // Dirt
         ctx.fillStyle = '#4a321f';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.strokeStyle = '#382516';
         ctx.lineWidth = 2;
         ctx.strokeRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
-        // Simple Chromebook pebble dots
         ctx.fillStyle = '#362314';
         ctx.fillRect(x + 14, y + 18, 6, 6);
         ctx.fillRect(x + 50, y + 48, 7, 5);
       } else if (t === 2) {
-        // Iron Ore (muted gray specks)
         ctx.fillStyle = '#4a321f';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.fillStyle = '#64748b';
@@ -1659,20 +1615,17 @@ function render() {
         ctx.fillRect(x + 44, y + 44, 16, 12);
         ctx.fillRect(x + 46, y + 18, 10, 10);
       } else if (t === 3) {
-        // Unbreakable Border
         ctx.fillStyle = '#18181b';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.strokeStyle = '#27272a';
         ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
       } else if (t === 4) {
-        // Placed Dirt Wall
         ctx.fillStyle = '#6b4423';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.strokeStyle = '#2b1b0e';
         ctx.lineWidth = 3;
         ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
       } else if (t === 5) {
-        // Placed Dirt Window
         ctx.fillStyle = '#1c130c';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.strokeStyle = '#6b4423';
@@ -1681,14 +1634,12 @@ function render() {
         ctx.fillStyle = 'rgba(147, 197, 253, 0.22)';
         ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
       } else if (t === 6) {
-        // Fragile Dirt Floor over Lava (fades transparent as steps -> 30)
         const wear = Math.min(1, dirtFloorSteps[r][c] / 30);
         ctx.fillStyle = '#ea580c';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.fillStyle = `rgba(107, 68, 35, ${1 - wear * 0.78})`;
         ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
       } else if (t === 7) {
-        // Exposed Lava
         ctx.fillStyle = '#ea580c';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.fillStyle = '#facc15';
@@ -1698,14 +1649,12 @@ function render() {
         ctx.arc(x + 54 - bub, y + 52, 6, 0, Math.PI * 2);
         ctx.fill();
       } else if (t === 8) {
-        // Placed Metal Wall
         ctx.fillStyle = '#475569';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 3;
         ctx.strokeRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
       } else if (t === 9) {
-        // Placed Metal Window
         ctx.fillStyle = '#1c130c';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.strokeStyle = '#64748b';
@@ -1714,7 +1663,6 @@ function render() {
         ctx.fillStyle = 'rgba(186, 230, 253, 0.25)';
         ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
       } else if (t === 10) {
-        // Permanent Metal Floor over Lava
         ctx.fillStyle = '#334155';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         ctx.strokeStyle = '#64748b';
@@ -1722,7 +1670,6 @@ function render() {
         ctx.strokeRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
       }
 
-      // Red damage tint on placed walls/windows when low HP
       if ((t === 4 || t === 5 || t === 8 || t === 9) && tileMaxHp[r][c] > 0) {
         const ratio = tileHp[r][c] / tileMaxHp[r][c];
         if (ratio < 0.7) {
@@ -1731,7 +1678,6 @@ function render() {
         }
       }
 
-      // Block HP bar (resets & vanishes after 1.2s of inactivity)
       if (tileHp[r][c] > 0 && tileHp[r][c] < tileMaxHp[r][c]) {
         if (now - tileLastHit[r][c] > 1200) {
           tileHp[r][c] = tileMaxHp[r][c];
@@ -1745,7 +1691,6 @@ function render() {
         }
       }
 
-      // Manual Hammer construction progress indicator
       const prog = buildProgress[r][c];
       if (prog) {
         ctx.strokeStyle = '#facc15';
@@ -1792,8 +1737,8 @@ function render() {
     ctx.fillText(t.completed ? 'OK' : `${t.type.toUpperCase()} [F]`, tx, ty + 4);
   }
 
-  // Draw Connor's Workshops (buried arcane cracks + uncovered portal pads)
-  if (typeof AttachmentSystem !== 'undefined') {
+  // Draw Connor's Workshops
+  if (typeof AttachmentSystem !== 'undefined' && AttachmentSystem.renderWorkshops) {
     AttachmentSystem.renderWorkshops(ctx, grid, TILE_SIZE);
   }
 
@@ -1809,7 +1754,6 @@ function render() {
   const inSpotlightXray = player.spotlightActive && !isInsideSmoke(player.x, player.y);
 
   for (const ent of entities) {
-    // STRICT FOG OF WAR OCCLUSION: Never render enemies outside LoS unless Spotlight X-Ray is active
     if (!ent.isPlayer && ent.team !== player.team) {
       if (!inSpotlightXray) {
         const dist = Math.hypot(ent.x - player.x, ent.y - player.y);
@@ -1818,7 +1762,6 @@ function render() {
           continue;
         }
       } else if (isInsideSmoke(ent.x, ent.y)) {
-        // Smoke Nades block even SP-07 Spotlight X-Ray!
         continue;
       }
     }
@@ -1827,7 +1770,6 @@ function render() {
     ctx.translate(ent.x, ent.y);
 
     if (ent.dead) {
-      // Dead body marker
       ctx.fillStyle = 'rgba(127, 29, 29, 0.85)';
       ctx.beginPath();
       ctx.arc(0, 0, ent.radius, 0, Math.PI * 2);
@@ -1849,7 +1791,6 @@ function render() {
       continue;
     }
 
-    // Classic Chromebook Circle Body (turns progressively greener when resurrected!)
     let bodyFill = ent.team === 'blue' ? '#1d4ed8' : '#b91c1c';
     if (ent.reviveCount > 0) {
       const greenShift = Math.min(220, 110 + ent.reviveCount * 35);
@@ -1861,12 +1802,10 @@ function render() {
     ctx.arc(0, 0, ent.radius, 0, Math.PI * 2);
     ctx.fill();
 
-    // Class color ring
     ctx.strokeStyle = CLASSES[ent.classKey].color;
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Aiming pointer line
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -1874,7 +1813,6 @@ function render() {
     ctx.lineTo(Math.cos(ent.angle) * (ent.radius + 8), Math.sin(ent.angle) * (ent.radius + 8));
     ctx.stroke();
 
-    // Swinging Shovel/Hammer arc
     if (ent.swingAnim > 0) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
       ctx.lineWidth = 4;
@@ -1883,7 +1821,6 @@ function render() {
       ctx.stroke();
     }
 
-    // Name & HP bar above head
     ctx.fillStyle = '#e7dfd5';
     ctx.font = 'bold 11px monospace';
     ctx.textAlign = 'center';
@@ -1903,7 +1840,6 @@ function render() {
     ctx.restore();
   }
 
-  // Draw Projectiles & Grenades
   for (const p of projectiles) {
     ctx.fillStyle = p.color;
     ctx.beginPath();
@@ -1917,7 +1853,7 @@ function render() {
     ctx.fill();
   }
 
-  // 3. Raycast Polygon Fog of War (Skipped when Spotlight X-Ray is active outside smoke)
+  // 3. Raycast Polygon Fog of War
   if (!inSpotlightXray) {
     const sightDist = isInsideSmoke(player.x, player.y) ? 55 : CLASSES[player.classKey].visionRange;
     const rayCount = 140;
@@ -1940,7 +1876,6 @@ function render() {
     ctx.restore();
   }
 
-  // Draw Smoke Clouds on top of Fog
   for (const s of smokes) {
     ctx.fillStyle = 'rgba(148, 163, 184, 0.88)';
     ctx.beginPath();
@@ -1948,7 +1883,7 @@ function render() {
     ctx.fill();
   }
 
-  // 4. SP-07 Crisp White Aim Line & Overhead Spotlight Circle (No Flashlight Cone)
+  // 4. SP-07 Crisp White Aim Line & Overhead Spotlight Circle
   if (!player.dead && activeSlot === 0 && player.classKey === 'spotlight') {
     const lineEndX = player.x + Math.cos(player.angle) * 1250;
     const lineEndY = player.y + Math.sin(player.angle) * 1250;
@@ -1962,7 +1897,6 @@ function render() {
     ctx.restore();
   }
 
-  // Draw active Spotlight ground circles for all Spotlights (warning enemies!)
   for (const ent of entities) {
     if (ent.dead || !ent.spotlightActive) continue;
     const tx = ent.isPlayer ? mouse.worldX : ent.x + Math.cos(ent.angle) * 320;
@@ -1987,7 +1921,6 @@ function render() {
     ctx.restore();
   }
 
-  // Grenade Aim Preview (0.6s LMB wall-bounce line or RMB over-wall landing circle)
   const selUtil = player.utils[player.selectedUtilIdx];
   const rmbActive = mouse.rmbDown || (typeof MobileControls !== 'undefined' && MobileControls.enabled && MobileControls.rmbToggle);
   if (!player.dead && activeSlot === 3 && isGrenadeItem(selUtil)) {
@@ -2000,7 +1933,6 @@ function render() {
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (grenadePrimedOnDown && grenadeHoldTime >= 0.6) {
-      // Simulate bounce trajectory
       let sx = player.x, sy = player.y;
       let svx = Math.cos(player.angle) * 540;
       let svy = Math.sin(player.angle) * 540;
@@ -2023,7 +1955,6 @@ function render() {
     }
   }
 
-  // Draw SP-07 Beam Trails, Particles & Floating Texts
   for (const r of rays) {
     ctx.strokeStyle = r.color;
     ctx.globalAlpha = Math.max(0, r.life / 0.28);
@@ -2049,12 +1980,11 @@ function render() {
 
   ctx.restore();
 
-  // 5. Screen-Space Overlays: Fortnite-Style Radial Hearing Aid Ring & Binoculars Countdown
-  if (typeof SoundSystem !== 'undefined' && player && !player.dead) {
+  // 5. Screen-Space Overlays: Radial Hearing Aid Ring & Binoculars Countdown
+  if (typeof SoundSystem !== 'undefined' && SoundSystem.renderHearingRing && player && !player.dead) {
     SoundSystem.renderHearingRing(ctx, canvas.width / 2, canvas.height / 2, !!player.hasHearingAid);
   }
 
-  // Lower-center countdown bar ONLY when Binoculars are equipped in Slot [4]
   if (!player.dead && activeSlot === 3 && selUtil && selUtil.id === 'binoculars') {
     const fuel = selUtil.fuel ?? 10.0;
     const bw = 180;
@@ -2087,8 +2017,8 @@ function gameLoop(now) {
 // ============================================================================
 function isModalOpen() {
   return (
-    (typeof ShopSystem !== 'undefined' && ShopSystem.isOpen()) ||
-    (typeof AttachmentSystem !== 'undefined' && AttachmentSystem.isOpen()) ||
+    (typeof ShopSystem !== 'undefined' && ShopSystem.isOpen && ShopSystem.isOpen()) ||
+    (typeof AttachmentSystem !== 'undefined' && AttachmentSystem.isOpen && AttachmentSystem.isOpen()) ||
     !!activeTask
   );
 }
@@ -2096,43 +2026,59 @@ function isModalOpen() {
 function updateHUD() {
   if (!player) return;
   const cfg = CLASSES[player.classKey];
-  document.getElementById('hud-class').textContent = cfg.name;
-  document.getElementById('hud-class').style.color = cfg.color;
+  const hudClass = document.getElementById('hud-class');
+  if (hudClass) {
+    hudClass.textContent = cfg.name;
+    hudClass.style.color = cfg.color;
+  }
 
   const hpBar = document.getElementById('hp-bar');
-  hpBar.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
+  if (hpBar) hpBar.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
 
-  document.getElementById('res-dirt').textContent = player.dirt;
-  document.getElementById('res-metal').textContent = player.metal;
-  document.getElementById('res-gold').textContent = player.gold;
+  const dEl = document.getElementById('res-dirt');
+  const mEl = document.getElementById('res-metal');
+  const gEl = document.getElementById('res-gold');
+  if (dEl) dEl.textContent = player.dirt;
+  if (mEl) mEl.textContent = player.metal;
+  if (gEl) gEl.textContent = player.gold;
 
   const mins = Math.floor(matchTime / 60);
   const secs = Math.floor(matchTime % 60);
-  document.getElementById('match-timer').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const tEl = document.getElementById('match-timer');
+  if (tEl) tEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
   const fuelPill = document.getElementById('spotlight-fuel-pill');
-  if (player.classKey === 'spotlight') {
-    fuelPill.style.display = 'inline-flex';
-    document.getElementById('spotlight-fuel').textContent = player.spotlightFuel.toFixed(1);
-  } else {
-    fuelPill.style.display = 'none';
+  if (fuelPill) {
+    if (player.classKey === 'spotlight') {
+      fuelPill.style.display = 'inline-flex';
+      const fSpan = document.getElementById('spotlight-fuel');
+      if (fSpan) fSpan.textContent = player.spotlightFuel.toFixed(1);
+    } else {
+      fuelPill.style.display = 'none';
+    }
   }
 
   const ssodaPill = document.getElementById('ssoda-pill');
-  if (player.ssodaTimer > 0) {
-    ssodaPill.style.display = 'inline-flex';
-    document.getElementById('ssoda-sec').textContent = player.ssodaTimer.toFixed(1);
-  } else {
-    ssodaPill.style.display = 'none';
+  if (ssodaPill) {
+    if (player.ssodaTimer > 0) {
+      ssodaPill.style.display = 'inline-flex';
+      const sSpan = document.getElementById('ssoda-sec');
+      if (sSpan) sSpan.textContent = player.ssodaTimer.toFixed(1);
+    } else {
+      ssodaPill.style.display = 'none';
+    }
   }
 
   const modPill = document.getElementById('mod-pill');
-  if (player.attachment) {
-    modPill.style.display = 'inline-flex';
-    const ch = player.attachment.charges > 0 ? ` (${player.attachment.charges})` : '';
-    document.getElementById('hud-mod').textContent = `${player.attachment.name}${ch}`;
-  } else {
-    modPill.style.display = 'none';
+  if (modPill) {
+    if (player.attachment) {
+      modPill.style.display = 'inline-flex';
+      const ch = player.attachment.charges > 0 ? ` (${player.attachment.charges})` : '';
+      const hm = document.getElementById('hud-mod');
+      if (hm) hm.textContent = `${player.attachment.name}${ch}`;
+    } else {
+      modPill.style.display = 'none';
+    }
   }
 
   const hearingPill = document.getElementById('hearing-pill');
@@ -2141,11 +2087,14 @@ function updateHUD() {
   }
 
   const banner = document.getElementById('respawn-banner');
-  if (player.dead) {
-    banner.style.display = 'block';
-    document.getElementById('respawn-sec').textContent = Math.max(0, player.respawnTimer).toFixed(1);
-  } else {
-    banner.style.display = 'none';
+  if (banner) {
+    if (player.dead) {
+      banner.style.display = 'block';
+      const rs = document.getElementById('respawn-sec');
+      if (rs) rs.textContent = Math.max(0, player.respawnTimer).toFixed(1);
+    } else {
+      banner.style.display = 'none';
+    }
   }
 }
 
@@ -2153,6 +2102,7 @@ function renderHotbar() {
   if (!player) return;
   const cfg = CLASSES[player.classKey];
   const hb = document.getElementById('hotbar');
+  if (!hb) return;
   hb.innerHTML = '';
 
   const curUtil = player.utils[player.selectedUtilIdx];
@@ -2175,7 +2125,7 @@ function renderHotbar() {
   });
 
   const hm = document.getElementById('hammer-menu');
-  hm.style.display = (activeSlot === 2 && player.classKey !== 'medic') ? 'flex' : 'none';
+  if (hm) hm.style.display = (activeSlot === 2 && player.classKey !== 'medic') ? 'flex' : 'none';
 }
 
 function selectSlot(idx) {
@@ -2219,13 +2169,12 @@ function triggerInteractAction() {
     closeTaskModal();
     return;
   }
-  if (typeof AttachmentSystem !== 'undefined' && AttachmentSystem.isOpen()) {
+  if (typeof AttachmentSystem !== 'undefined' && AttachmentSystem.isOpen && AttachmentSystem.isOpen()) {
     AttachmentSystem.close();
     return;
   }
 
-  // Check Connor's Workshop first
-  if (typeof AttachmentSystem !== 'undefined') {
+  if (typeof AttachmentSystem !== 'undefined' && AttachmentSystem.getNearbyWorkshop) {
     const ws = AttachmentSystem.getNearbyWorkshop(player, grid, TILE_SIZE);
     if (ws) {
       AttachmentSystem.open(player, (att) => {
@@ -2236,16 +2185,13 @@ function triggerInteractAction() {
     }
   }
 
-  // Check nearby Task
   const t = getNearbyTask(player);
-  if (t) {
-    openTaskModal(t);
-  }
+  if (t) openTaskModal(t);
 }
 
 function triggerShopAction() {
   if (!player || player.dead || typeof ShopSystem === 'undefined') return;
-  if (ShopSystem.isOpen()) {
+  if (ShopSystem.isOpen && ShopSystem.isOpen()) {
     ShopSystem.close();
     return;
   }
@@ -2261,7 +2207,7 @@ function triggerShopAction() {
 }
 
 function closeShopModal() {
-  if (typeof ShopSystem !== 'undefined') ShopSystem.close();
+  if (typeof ShopSystem !== 'undefined' && ShopSystem.close) ShopSystem.close();
 }
 
 function cycleUtilAction() {
@@ -2286,7 +2232,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'f') triggerInteractAction();
   else if (k === 'g') triggerShopAction();
   else if (k === 'c') openClassSelect();
-  else if (k === 'm' && typeof MobileControls !== 'undefined') MobileControls.toggle();
+  else if (k === 'm' && typeof MobileControls !== 'undefined' && MobileControls.toggle) MobileControls.toggle();
   else if (k === 'q' && activeSlot === 2) {
     const cfg = CLASSES[player.classKey];
     if (buildMaterial === 'dirt' && cfg.canBuildMetal) setBuildMat('metal');
